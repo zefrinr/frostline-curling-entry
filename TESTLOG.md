@@ -36,3 +36,13 @@ label) were fixed and re-captured.
 `node main.ts` with `MAKEFUN_OUTPUT_DIR` set writes `dossier.json`
 (815,036 bytes, under the 1.5 MiB cap) and two consecutive runs are
 byte-identical.
+
+Revision pass (30 Dec 2026): the aria-live status line previously only
+updated on match start and mouse deliveries, leaving screen-reader
+users with stale text. It now announces turns, deliveries (mouse and
+SPACE), end scores, the final result, pause/help/mute, presets and
+Glacier level changes. Losing window focus, hiding the tab or a
+cancelled pointer mid-charge now cancels the charge and clears held
+keys instead of leaving them stuck. Verified with a headless Chromium
+check (full 6-end match, toggles, blur-cancel): zero page/console
+errors.

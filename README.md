@@ -34,6 +34,9 @@ http://localhost:8080) and play.
 - **Glacier** draws, guards and takes out, sweeps its own stones, and
   comes in Casual / Club / Pro (keys 1 / 2 / 3 or the CPU button).
 - P pause · M mute · R restart · H help.
+- Turns, deliveries and scores are announced to screen readers via an
+  aria-live status line; losing focus mid-charge cancels the charge
+  safely instead of delivering on return.
 
 ## What's inside
 

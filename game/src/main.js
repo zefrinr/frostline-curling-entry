@@ -37,6 +37,23 @@ function toGame(event) {
 
 const keys = new Set();
 let mouse = { x: 900, y: 344 };
+
+// Screen-reader announcements: the canvas is visual-only, so mirror the
+// match's key beats (turns, deliveries, end scores) into the aria-live
+// status line instead of leaving it stale after the opening throw.
+function announce(text) { statusEl.textContent = text; }
+function scoreLine() {
+  return `Ember ${match.scores[0]}, Glacier ${match.scores[1]}, end ${match.end} of 6.`;
+}
+let announcedPhase = match.phase;
+function announcePhaseChange() {
+  if (match.phase === announcedPhase) return;
+  announcedPhase = match.phase;
+  if (match.phase === 'aim') announce(`Your turn. ${scoreLine()}`);
+  else if (match.phase === 'aiWait') announce('Glacier is thinking.');
+  else if (match.phase === 'endSummary') announce(`${match.banner}. ${scoreLine()} Press Enter for the next end.`);
+  else if (match.phase === 'final') announce(`Match over. ${match.banner}. Final score: Ember ${match.scores[0]}, Glacier ${match.scores[1]}. Press Enter to play again.`);
+}
 let mouseSpeed = 0;
 let lastMouse = null;
 let lastMouseTime = 0;
@@ -50,7 +67,8 @@ function startMatch() {
   // Hammer throws last, so Glacier opens: hand the first stone over.
   match.phase = 'aiWait';
   match.aiTimer = 1.2;
-  statusEl.textContent = 'Match started. Glacier throws first.';
+  announcedPhase = match.phase;
+  announce('Match started. Glacier throws first. You hold the hammer.');
 }
 
 function pressButton(id) {
@@ -60,14 +78,18 @@ function pressButton(id) {
     if (preset && match.phase === 'aim') {
       match.power = preset.power;
       match.say(`${preset.label}: ${preset.hint}.`, 2);
+      announce(`${preset.label} preset, power ${preset.power}. ${preset.hint}.`);
     }
   } else if (id === 'difficulty') {
     match.difficulty = (match.difficulty + 1) % DIFFICULTIES.length;
     match.say(`Glacier level: ${DIFFICULTIES[match.difficulty].label}.`, 2);
+    announce(`Glacier level: ${DIFFICULTIES[match.difficulty].label}.`);
   } else if (id === 'pause') {
     match.paused = !match.paused;
+    announce(match.paused ? 'Paused.' : 'Resumed.');
   } else if (id === 'mute') {
     ui.muted = sfx.setMuted(!ui.muted);
+    announce(ui.muted ? 'Sound muted.' : 'Sound on.');
   }
 }
 
@@ -107,7 +129,7 @@ addEventListener('pointerup', () => {
   if (match.charging && match.phase === 'aim') {
     match.charging = false;
     match.deliver(match.aimAngle, match.power, match.curl);
-    statusEl.textContent = `Ember delivered at power ${Math.round(match.power)}.`;
+    announce(`Ember delivered at power ${Math.round(match.power)}. Sweep with Shift or fast mouse moves.`);
   }
 });
 
@@ -122,13 +144,14 @@ addEventListener('keydown', (event) => {
   keys.add(key);
   sfx.unlockAudio();
   if ([' ', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(key)) event.preventDefault();
-  if (key === 'h') match.help = !match.help;
-  else if (key === 'p' || key === 'escape') match.paused = !match.paused;
-  else if (key === 'm') ui.muted = sfx.setMuted(!ui.muted);
+  if (key === 'h') { match.help = !match.help; announce(match.help ? 'Help open. Press H to close.' : 'Help closed.'); }
+  else if (key === 'p' || key === 'escape') { match.paused = !match.paused; announce(match.paused ? 'Paused.' : 'Resumed.'); }
+  else if (key === 'm') { ui.muted = sfx.setMuted(!ui.muted); announce(ui.muted ? 'Sound muted.' : 'Sound on.'); }
   else if (key === 'r') startMatch();
   else if (key === '1' || key === '2' || key === '3') {
     match.difficulty = Number(key) - 1;
     match.say(`Glacier level: ${DIFFICULTIES[match.difficulty].label}.`, 2);
+    announce(`Glacier level: ${DIFFICULTIES[match.difficulty].label}.`);
   } else if (key === 'enter') {
     if (match.phase === 'title' || match.phase === 'final') startMatch();
     else if (match.phase === 'endSummary') match.nextEnd();
@@ -144,7 +167,26 @@ addEventListener('keyup', (event) => {
   if (key === ' ' && match.charging && match.phase === 'aim') {
     match.charging = false;
     match.deliver(match.aimAngle, match.power, match.curl);
+    announce(`Ember delivered at power ${Math.round(match.power)}. Hold Shift to sweep.`);
   }
+});
+
+// If focus is lost mid-charge (alt-tab, pointer cancelled by the OS),
+// the matching keyup/pointerup may never arrive. Cancel the charge
+// instead of leaving it stuck or delivering on return, and drop any
+// held keys so aim/sweep do not stick either.
+function cancelCharge(reason) {
+  keys.clear();
+  mouseSpeed = 0;
+  if (match.charging) {
+    match.charging = false;
+    announce(`Charge cancelled (${reason}). Hold to charge again when ready.`);
+  }
+}
+addEventListener('blur', () => cancelCharge('window lost focus'));
+canvas.addEventListener('pointercancel', () => cancelCharge('pointer cancelled'));
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) cancelCharge('tab hidden');
 });
 
 let last = performance.now();
@@ -190,6 +232,7 @@ function frame(now) {
     match.step(STEP);
     accumulator -= STEP;
   }
+  announcePhaseChange();
   const stoneSpeed = match.activeStone ? Math.hypot(match.activeStone.vx, match.activeStone.vy) : 0;
   sfx.updateLoops(match.phase === 'sliding' ? stoneSpeed : 0, match.sweep);
   g.setTransform(1, 0, 0, 1, 0, 0);
